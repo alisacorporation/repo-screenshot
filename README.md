@@ -4,8 +4,9 @@ CLI tool that automatically detects repository types, starts dev servers, and ca
 
 ## Features
 
-- **Auto-detection** — Identifies Next.js, Vite, React (CRA), Vue CLI, Python Flask/Django, and static HTML projects
+- **Auto-detection** — Identifies Next.js, Vite, React (CRA), Vue CLI, CodeIgniter 4 (PHP), Python Flask/Django, and static HTML projects
 - **Dev server management** — Automatically starts the dev server, waits for it to be ready, and kills it after capture
+- **CodeIgniter 4 support** — Builds Vite assets, then starts `php spark serve` for CI4+Vue+Inertia apps
 - **WebP screenshots** — Optimized screenshots with 80% quality
 - **Batch processing** — Scan entire directories or process single repos
 - **Customizable** — Configurable viewport size, output directory, and timeout
@@ -77,6 +78,7 @@ repo-screenshot --dirs ~/projects --timeout 60000
 | Vite | `vite` dependency or `vite` in scripts | 5173 | `npm run dev` |
 | React (CRA) | `react-scripts` dependency | 3000 | `npm start` |
 | Vue CLI | `@vue/cli-service` dependency | 8080 | `npm run serve` |
+| CodeIgniter 4 | `spark` file + `codeigniter4/framework` in composer.json | 8080 | `npm run build` → `php spark serve` |
 | Python Flask | `requirements.txt` or `pyproject.toml` | 5000 | `flask run --port 5000` |
 | Python Django | Python project with Django imports | 8000 | `python manage.py runserver 8000` |
 | Static HTML | `index.html` present | 3000 | `npx serve -l 3000` |
