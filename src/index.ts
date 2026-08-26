@@ -70,6 +70,7 @@ const TYPE_LABELS: Record<string, string> = {
   'vite': 'Vite',
   'cra': 'React (CRA)',
   'vue-cli': 'Vue CLI',
+  'codeigniter': 'CodeIgniter 4',
   'python-flask': 'Python Flask',
   'python-django': 'Python Django',
   'static-html': 'Static HTML',
@@ -81,6 +82,7 @@ const TYPE_COLORS: Record<string, typeof chalk.blue> = {
   'vite': chalk.yellow.bgYellow,
   'cra': chalk.cyan,
   'vue-cli': chalk.green,
+  'codeigniter': chalk.magenta,
   'python-flask': chalk.blue,
   'python-django': chalk.magenta,
   'static-html': chalk.gray,
@@ -115,15 +117,16 @@ async function main() {
       continue;
     }
 
-    let serverResult: { stop: () => Promise<void>; actualPort: number } | null = null;
+    let serverResult: { stop: () => Promise<void>; frontendPort: number } | null = null;
 
     try {
-      console.log(`  Starting server on port ${repo.port}...`);
+      const serverPorts = repo.servers.map(s => s.port).join(', ');
+      console.log(`  Starting server(s) on port(s) ${serverPorts}...`);
       serverResult = await startServer(repo, opts.timeout);
-      console.log(chalk.green(`  Server started on port ${serverResult.actualPort}!`));
+      console.log(chalk.green(`  Server started on port ${serverResult.frontendPort}!`));
 
       console.log('  Taking screenshot...');
-      const screenshotPath = await takeScreenshot(repo, serverResult.actualPort, opts.output, opts.width, opts.height);
+      const screenshotPath = await takeScreenshot(repo, serverResult.frontendPort, opts.output, opts.width, opts.height);
       console.log(chalk.green(`  Saved: ${screenshotPath}\n`));
 
       results.push({ repo, screenshotPath, success: true });

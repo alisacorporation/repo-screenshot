@@ -3,17 +3,23 @@ export type RepoType =
   | 'vite'
   | 'cra'
   | 'vue-cli'
+  | 'codeigniter'
   | 'python-flask'
   | 'python-django'
   | 'static-html'
   | 'unknown';
 
+export interface ServerConfig {
+  command: string;
+  port: number;
+}
+
 export interface RepoInfo {
   name: string;
   path: string;
   type: RepoType;
-  port: number;
-  startCommand: string;
+  servers: ServerConfig[];
+  frontendPort: number;
 }
 
 export interface ScreenshotResult {

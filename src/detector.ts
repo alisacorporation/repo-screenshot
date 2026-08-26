@@ -1,8 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RepoType, RepoInfo } from './types.js';
+import type { RepoType, RepoInfo, ServerConfig } from './types.js';
 
 export function detectRepoType(repoPath: string): RepoType {
+  const hasSpark = fs.existsSync(path.join(repoPath, 'spark'));
+  const composerPath = path.join(repoPath, 'composer.json');
+  const hasComposer = fs.existsSync(composerPath);
+
+  if (hasSpark && hasComposer) {
+    const composer = JSON.parse(fs.readFileSync(composerPath, 'utf-8'));
+    const deps = { ...composer.require, ...composer['require-dev'] };
+    if (deps['codeigniter4/framework']) {
+      return 'codeigniter';
+    }
+  }
+
   const pkgPath = path.join(repoPath, 'package.json');
   const hasPackageJson = fs.existsSync(pkgPath);
 
@@ -49,22 +61,59 @@ export function detectRepoType(repoPath: string): RepoType {
   return 'unknown';
 }
 
+function getCodeigniterServers(repoPath: string): ServerConfig[] {
+  const pkgPath = path.join(repoPath, 'package.json');
+  const hasVite = fs.existsSync(pkgPath);
+
+  const servers: ServerConfig[] = [
+    { command: 'php spark serve', port: 8080 },
+  ];
+
+  if (hasVite) {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    if (deps['vite'] || pkg.scripts?.dev?.includes('vite')) {
+      servers.push({ command: 'npm run dev', port: 5173 });
+    }
+  }
+
+  return servers;
+}
+
 export function getRepoInfo(repoPath: string): RepoInfo {
   const name = path.basename(repoPath);
   const type = detectRepoType(repoPath);
 
-  const config: Record<RepoType, { port: number; startCommand: string }> = {
-    'nextjs': { port: 3000, startCommand: 'npm run dev' },
-    'vite': { port: 5173, startCommand: 'npm run dev' },
-    'cra': { port: 3000, startCommand: 'npm start' },
-    'vue-cli': { port: 8080, startCommand: 'npm run serve' },
-    'python-flask': { port: 5000, startCommand: 'flask run --port 5000' },
-    'python-django': { port: 8000, startCommand: 'python manage.py runserver 8000' },
-    'static-html': { port: 3000, startCommand: 'npx serve -l 3000' },
-    'unknown': { port: 3000, startCommand: '' },
+  if (type === 'codeigniter') {
+    const servers = getCodeigniterServers(repoPath);
+    const frontendServer = servers.find(s => s.command.includes('vite') || s.command.includes('npm'));
+    return {
+      name,
+      path: repoPath,
+      type,
+      servers,
+      frontendPort: frontendServer?.port ?? servers[0].port,
+    };
+  }
+
+  const config: Record<Exclude<RepoType, 'codeigniter'>, ServerConfig> = {
+    'nextjs': { port: 3000, command: 'npm run dev' },
+    'vite': { port: 5173, command: 'npm run dev' },
+    'cra': { port: 3000, command: 'npm start' },
+    'vue-cli': { port: 8080, command: 'npm run serve' },
+    'python-flask': { port: 5000, command: 'flask run --port 5000' },
+    'python-django': { port: 8000, command: 'python manage.py runserver 8000' },
+    'static-html': { port: 3000, command: 'npx serve -l 3000' },
+    'unknown': { port: 3000, command: '' },
   };
 
-  const { port, startCommand } = config[type];
+  const server = config[type];
 
-  return { name, path: repoPath, type, port, startCommand };
+  return {
+    name,
+    path: repoPath,
+    type,
+    servers: [server],
+    frontendPort: server.port,
+  };
 }

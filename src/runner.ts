@@ -3,7 +3,7 @@ import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RepoInfo } from './types.js';
+import type { RepoInfo, ServerConfig } from './types.js';
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -56,18 +56,38 @@ function waitForServer(port: number, timeout: number): Promise<void> {
   });
 }
 
-function installDeps(repoPath: string): Promise<void> {
+function installDeps(repoPath: string, isPhp: boolean): Promise<void> {
   return new Promise((resolve, reject) => {
-    const hasNodeModules = fs.existsSync(
-      path.join(repoPath, 'node_modules')
-    );
+    if (isPhp) {
+      const hasVendor = fs.existsSync(path.join(repoPath, 'vendor'));
+      if (hasVendor) {
+        resolve();
+        return;
+      }
 
+      console.log('  Installing PHP dependencies (composer)...');
+      const install = spawn('composer', ['install'], {
+        cwd: repoPath,
+        stdio: 'ignore',
+        shell: true,
+      });
+
+      install.on('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`composer install failed with code ${code}`));
+      });
+
+      install.on('error', reject);
+      return;
+    }
+
+    const hasNodeModules = fs.existsSync(path.join(repoPath, 'node_modules'));
     if (hasNodeModules) {
       resolve();
       return;
     }
 
-    console.log('  Installing dependencies...');
+    console.log('  Installing Node.js dependencies...');
     const install = spawn('npm', ['install'], {
       cwd: repoPath,
       stdio: 'ignore',
@@ -83,48 +103,41 @@ function installDeps(repoPath: string): Promise<void> {
   });
 }
 
-export async function startServer(
-  repo: RepoInfo,
+async function startSingleServer(
+  config: ServerConfig,
+  repoPath: string,
   timeout: number
 ): Promise<{ stop: () => Promise<void>; actualPort: number }> {
-  if (repo.type === 'unknown') {
-    throw new Error(`Cannot start unknown repo type: ${repo.name}`);
+  const isPhp = config.command.includes('php spark');
+  await installDeps(repoPath, isPhp);
+
+  const portAvailable = await isPortAvailable(config.port);
+  let actualPort = config.port;
+
+  if (!portAvailable) {
+    console.log(`    Port ${config.port} is in use, finding alternative...`);
+    actualPort = await findAvailablePort(config.port + 1);
+    console.log(`    Using port ${actualPort} instead`);
   }
 
-  if (repo.type !== 'static-html' && repo.type !== 'python-flask' && repo.type !== 'python-django') {
-    try {
-      await installDeps(repo.path);
-    } catch (e) {
-      throw new Error(`Failed to install deps for ${repo.name}: ${(e as Error).message}`);
+  let startCmd = config.command;
+  if (actualPort !== config.port) {
+    if (startCmd.includes('php spark serve')) {
+      startCmd = `php spark serve --port ${actualPort}`;
+    } else if (startCmd.includes('npx serve')) {
+      startCmd = `npx serve -l ${actualPort}`;
     }
   }
 
-  const portAvailable = await isPortAvailable(repo.port);
-  let actualPort = repo.port;
-
-  if (!portAvailable) {
-    console.log(`  Port ${repo.port} is in use, finding alternative...`);
-    actualPort = await findAvailablePort(repo.port + 1);
-    console.log(`  Using port ${actualPort} instead`);
-  }
-
-  const startCmd = repo.startCommand.includes('--port')
-    ? repo.startCommand.replace(/--port \d+/, `--port ${actualPort}`)
-    : repo.type === 'python-django'
-      ? `python manage.py runserver ${actualPort}`
-      : repo.type === 'static-html'
-        ? `npx serve -l ${actualPort}`
-        : repo.startCommand;
-
   const child = spawn(startCmd, {
-    cwd: repo.path,
+    cwd: repoPath,
     stdio: 'ignore',
     shell: true,
     detached: true,
   });
 
   child.on('error', (err) => {
-    console.error(`  Failed to start server for ${repo.name}: ${err.message}`);
+    console.error(`    Failed to start server: ${err.message}`);
   });
 
   try {
@@ -143,4 +156,42 @@ export async function startServer(
   };
 
   return { stop, actualPort };
+}
+
+export async function startServer(
+  repo: RepoInfo,
+  timeout: number
+): Promise<{ stop: () => Promise<void>; frontendPort: number }> {
+  if (repo.type === 'unknown') {
+    throw new Error(`Cannot start unknown repo type: ${repo.name}`);
+  }
+
+  const runningServers: Array<() => Promise<void>> = [];
+  let frontendPort = repo.frontendPort;
+
+  for (const serverConfig of repo.servers) {
+    try {
+      console.log(`    Starting: ${serverConfig.command} (port ${serverConfig.port})...`);
+      const result = await startSingleServer(serverConfig, repo.path, timeout);
+      runningServers.push(result.stop);
+      console.log(`    Started on port ${result.actualPort}`);
+
+      if (serverConfig.command.includes('vite') || serverConfig.command.includes('npm run dev')) {
+        frontendPort = result.actualPort;
+      }
+    } catch (e) {
+      for (const stop of runningServers) {
+        await stop();
+      }
+      throw e;
+    }
+  }
+
+  const stop = async () => {
+    for (const stopFn of runningServers) {
+      await stopFn();
+    }
+  };
+
+  return { stop, frontendPort };
 }
