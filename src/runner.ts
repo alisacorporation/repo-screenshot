@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, execSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -180,12 +180,127 @@ function runBuildStep(config: ServerConfig, repoPath: string): Promise<void> {
   });
 }
 
+function getDockerContainerPort(projectName: string, serviceName: string, containerPort: number): number | null {
+  try {
+    const output = execSync(
+      `docker port ${projectName}-${serviceName}-1 ${containerPort}/tcp 2>/dev/null`,
+      { encoding: 'utf-8' }
+    ).trim();
+
+    const match = output.match(/0\.0\.0\.0:(\d+)/);
+    if (match) {
+      return parseInt(match[1], 10);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function isDockerRunning(projectName: string): boolean {
+  try {
+    const output = execSync(
+      `docker ps --filter "name=${projectName}" --format "{{.Names}}"`,
+      { encoding: 'utf-8' }
+    ).trim();
+    return output.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function startDocker(projectPath: string, composeFile: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    console.log('    Starting Docker containers...');
+    const compose = spawn('docker', ['compose', '-f', composeFile, 'up', '-d'], {
+      cwd: projectPath,
+      stdio: 'inherit',
+      shell: true,
+    });
+
+    compose.on('close', (code) => {
+      if (code === 0) {
+        console.log('    Docker containers started!');
+        resolve();
+      } else {
+        reject(new Error(`docker compose up failed with code ${code}`));
+      }
+    });
+
+    compose.on('error', reject);
+  });
+}
+
+function stopDocker(projectPath: string, composeFile: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const compose = spawn('docker', ['compose', '-f', composeFile, 'down'], {
+      cwd: projectPath,
+      stdio: 'ignore',
+      shell: true,
+    });
+
+    compose.on('close', () => resolve());
+    compose.on('error', () => resolve());
+  });
+}
+
+async function waitForDockerService(
+  projectName: string,
+  port: number,
+  timeout: number
+): Promise<void> {
+  const start = Date.now();
+
+  while (Date.now() - start < timeout) {
+    try {
+      await waitForServer(port, 1000);
+      return;
+    } catch {
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+
+  throw new Error(`Docker service on port ${port} did not become ready within ${timeout}ms`);
+}
+
 export async function startServer(
   repo: RepoInfo,
   timeout: number
 ): Promise<{ stop: () => Promise<void>; frontendPort: number }> {
   if (repo.type === 'unknown') {
     throw new Error(`Cannot start unknown repo type: ${repo.name}`);
+  }
+
+  if (repo.docker) {
+    const projectName = repo.name;
+
+    if (!isDockerRunning(projectName)) {
+      await startDocker(repo.path, repo.docker.composeFile);
+      await new Promise(r => setTimeout(r, 5000));
+    }
+
+    const webService = repo.docker.services.find(s =>
+      s === 'nginx' || s === 'web' || s === 'apache'
+    ) || repo.docker.services[0];
+
+    const actualPort = getDockerContainerPort(projectName, webService, 80);
+
+    if (!actualPort) {
+      throw new Error(`Could not find port for ${webService} container`);
+    }
+
+    console.log(`    Docker ${webService} running on port ${actualPort}`);
+
+    try {
+      await waitForDockerService(projectName, actualPort, timeout);
+    } catch (e) {
+      throw e;
+    }
+
+    return {
+      stop: () => stopDocker(repo.path, repo.docker!.composeFile),
+      frontendPort: actualPort,
+    };
   }
 
   if (repo.build) {

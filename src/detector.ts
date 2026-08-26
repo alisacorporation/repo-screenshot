@@ -61,9 +61,10 @@ export function detectRepoType(repoPath: string): RepoType {
   return 'unknown';
 }
 
-function getCodeigniterServers(repoPath: string): { build?: ServerConfig; server: ServerConfig } {
+function getCodeigniterServers(repoPath: string): { build?: ServerConfig; server: ServerConfig; docker?: { composeFile: string; services: string[] } } {
   const pkgPath = path.join(repoPath, 'package.json');
   const hasVite = fs.existsSync(pkgPath);
+  const hasDockerCompose = fs.existsSync(path.join(repoPath, 'docker-compose.yml'));
 
   let build: ServerConfig | undefined;
   if (hasVite) {
@@ -74,9 +75,15 @@ function getCodeigniterServers(repoPath: string): { build?: ServerConfig; server
     }
   }
 
+  const docker = hasDockerCompose ? {
+    composeFile: 'docker-compose.yml',
+    services: ['nginx', 'php-fpm', 'mariadb', 'redis'],
+  } : undefined;
+
   return {
     build,
     server: { command: 'php spark serve', port: 8080 },
+    docker,
   };
 }
 
@@ -85,7 +92,7 @@ export function getRepoInfo(repoPath: string): RepoInfo {
   const type = detectRepoType(repoPath);
 
   if (type === 'codeigniter') {
-    const { build, server } = getCodeigniterServers(repoPath);
+    const { build, server, docker } = getCodeigniterServers(repoPath);
     return {
       name,
       path: repoPath,
@@ -93,6 +100,7 @@ export function getRepoInfo(repoPath: string): RepoInfo {
       servers: [server],
       build,
       frontendPort: server.port,
+      docker,
     };
   }
 

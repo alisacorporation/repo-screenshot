@@ -21,6 +21,10 @@ export interface RepoInfo {
   servers: ServerConfig[];
   build?: ServerConfig;
   frontendPort: number;
+  docker?: {
+    composeFile: string;
+    services: string[];
+  };
 }
 
 export interface ScreenshotResult {
