@@ -5,6 +5,7 @@ import type { RepoInfo } from './types.js';
 
 export async function takeScreenshot(
   repo: RepoInfo,
+  port: number,
   outputDir: string,
   width: number,
   height: number
@@ -18,7 +19,7 @@ export async function takeScreenshot(
     const page = await browser.newPage();
     await page.setViewport({ width, height });
 
-    await page.goto(`http://localhost:${repo.port}`, {
+    await page.goto(`http://localhost:${port}`, {
       waitUntil: 'networkidle0',
       timeout: 30000,
     });

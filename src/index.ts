@@ -115,15 +115,15 @@ async function main() {
       continue;
     }
 
-    let stopServer: (() => Promise<void>) | null = null;
+    let serverResult: { stop: () => Promise<void>; actualPort: number } | null = null;
 
     try {
       console.log(`  Starting server on port ${repo.port}...`);
-      stopServer = await startServer(repo, opts.timeout);
-      console.log(chalk.green('  Server started!'));
+      serverResult = await startServer(repo, opts.timeout);
+      console.log(chalk.green(`  Server started on port ${serverResult.actualPort}!`));
 
       console.log('  Taking screenshot...');
-      const screenshotPath = await takeScreenshot(repo, opts.output, opts.width, opts.height);
+      const screenshotPath = await takeScreenshot(repo, serverResult.actualPort, opts.output, opts.width, opts.height);
       console.log(chalk.green(`  Saved: ${screenshotPath}\n`));
 
       results.push({ repo, screenshotPath, success: true });
@@ -132,8 +132,8 @@ async function main() {
       console.error(chalk.red(`  Error: ${errMsg}\n`));
       results.push({ repo, screenshotPath: '', success: false, error: errMsg });
     } finally {
-      if (stopServer) {
-        await stopServer();
+      if (serverResult) {
+        await serverResult.stop();
       }
     }
   }
