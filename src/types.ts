@@ -19,6 +19,7 @@ export interface RepoInfo {
   path: string;
   type: RepoType;
   servers: ServerConfig[];
+  build?: ServerConfig;
   frontendPort: number;
 }
 

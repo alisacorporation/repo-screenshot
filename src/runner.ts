@@ -158,12 +158,38 @@ async function startSingleServer(
   return { stop, actualPort };
 }
 
+function runBuildStep(config: ServerConfig, repoPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    console.log(`    Building: ${config.command}...`);
+    const build = spawn(config.command, {
+      cwd: repoPath,
+      stdio: 'inherit',
+      shell: true,
+    });
+
+    build.on('close', (code) => {
+      if (code === 0) {
+        console.log('    Build complete!');
+        resolve();
+      } else {
+        reject(new Error(`Build failed with code ${code}`));
+      }
+    });
+
+    build.on('error', reject);
+  });
+}
+
 export async function startServer(
   repo: RepoInfo,
   timeout: number
 ): Promise<{ stop: () => Promise<void>; frontendPort: number }> {
   if (repo.type === 'unknown') {
     throw new Error(`Cannot start unknown repo type: ${repo.name}`);
+  }
+
+  if (repo.build) {
+    await runBuildStep(repo.build, repo.path);
   }
 
   const runningServers: Array<() => Promise<void>> = [];
@@ -175,10 +201,6 @@ export async function startServer(
       const result = await startSingleServer(serverConfig, repo.path, timeout);
       runningServers.push(result.stop);
       console.log(`    Started on port ${result.actualPort}`);
-
-      if (serverConfig.command.includes('vite') || serverConfig.command.includes('npm run dev')) {
-        frontendPort = result.actualPort;
-      }
     } catch (e) {
       for (const stop of runningServers) {
         await stop();

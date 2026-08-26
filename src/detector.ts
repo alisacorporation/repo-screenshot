@@ -61,23 +61,23 @@ export function detectRepoType(repoPath: string): RepoType {
   return 'unknown';
 }
 
-function getCodeigniterServers(repoPath: string): ServerConfig[] {
+function getCodeigniterServers(repoPath: string): { build?: ServerConfig; server: ServerConfig } {
   const pkgPath = path.join(repoPath, 'package.json');
   const hasVite = fs.existsSync(pkgPath);
 
-  const servers: ServerConfig[] = [
-    { command: 'php spark serve', port: 8080 },
-  ];
-
+  let build: ServerConfig | undefined;
   if (hasVite) {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
     if (deps['vite'] || pkg.scripts?.dev?.includes('vite')) {
-      servers.push({ command: 'npm run dev', port: 5173 });
+      build = { command: 'npm run build', port: 0 };
     }
   }
 
-  return servers;
+  return {
+    build,
+    server: { command: 'php spark serve', port: 8080 },
+  };
 }
 
 export function getRepoInfo(repoPath: string): RepoInfo {
@@ -85,14 +85,14 @@ export function getRepoInfo(repoPath: string): RepoInfo {
   const type = detectRepoType(repoPath);
 
   if (type === 'codeigniter') {
-    const servers = getCodeigniterServers(repoPath);
-    const frontendServer = servers.find(s => s.command.includes('vite') || s.command.includes('npm'));
+    const { build, server } = getCodeigniterServers(repoPath);
     return {
       name,
       path: repoPath,
       type,
-      servers,
-      frontendPort: frontendServer?.port ?? servers[0].port,
+      servers: [server],
+      build,
+      frontendPort: server.port,
     };
   }
 
